@@ -4,6 +4,12 @@
 # Needs no restart: the service verifies the signature and expiry on each request.
 set -euo pipefail
 
+# Only the service owner and root may issue tokens.
+case "$(id -un)" in
+  alexdozer|root) ;;
+  *) echo "gen-query-token: only alexdozer or root may run this" >&2; exit 77 ;;
+esac
+
 cd "$(dirname "$0")/.."
 ENV_FILE="mempalace-common-http.env"
 HOURS="${1:-3}"
