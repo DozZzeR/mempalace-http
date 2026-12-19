@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="/opt/services/mem-palace/repo"
+OPS_DIR="/opt/services/mem-palace/ops"
+HTTP_DOCKERFILE="${OPS_DIR}/Dockerfile.http"
+ENV_FILE="${OPS_DIR}/mempalace-common-http.env"
+
+BASE_IMAGE="mempalace:local"
+HTTP_IMAGE="mempalace-http:local"
+CONTAINER="mem-palace-common-http"
+LEGACY_CONTAINER="mem-palace-mcp"
+LEGACY_COMMON_CONTAINER="mem-palace-mcp-common"
+VOLUME="mempalace-common-data"
+HOST_ADDR="127.0.0.1"
+HOST_PORT="4118"
+CONTAINER_PORT="8000"
+CONTEXT_NAME="${MEMPALACE_CONTEXT_NAME:-development}"
+CONTEXT_WINGS="${MEMPALACE_CONTEXT_WINGS:-projects}"
+CONTEXT_REQUIRE_WING="${MEMPALACE_CONTEXT_REQUIRE_WING:-true}"
+
+if [ -f "${ENV_FILE}" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "${ENV_FILE}"
+  set +a
+fi
+
+HTTP_BEARER_TOKEN="${MEMPALACE_HTTP_BEARER_TOKEN:-}"
+
+usage() {
+  cat <<'USAGE'
+Usage: mem-palace <command>
+
+Commands:
+  build      Build mempalace:local and mempalace-http:local
+  start      Start the native HTTP MCP container
+  restart    Recreate and start the native HTTP MCP container
+  stop       Stop and remove the native HTTP MCP container
+  status     Show container status and health endpoint result
+  logs       Follow container logs
+  token [-w] [h]  Issue a GET /api token (-w = write; hours 1..24, default 3; alexdozer/root only)
+  url        Print the local MCP URL
+
+The HTTP MCP endpoint is bound to 127.0.0.1:4118 only and exposes the full
+tool surface for the attached palace. Family memory should run by a separate
+instance with its own MEMPALACE_PALACE_PATH.
+USAGE
+}
+
+container_exists() {
+  docker container inspect "$1" >/dev/null 2>&1
+}
+
+image_exists() {
+  docker image inspect "$1" >/dev/null 2>&1
+}
+
+build_images() {
+  docker build -t "${BASE_IMAGE}" "${PROJECT_DIR}"
+  docker build -t "${HTTP_IMAGE}" -f "${HTTP_DOCKERFILE}" "${OPS_DIR}"
+}
+
+start_container() {
+  if ! image_exists "${HTTP_IMAGE}"; then
+    build_images
+  fi
+
+  docker volume create "${VOLUME}" >/dev/null
+
+  for old in "${LEGACY_CONTAINER}" "${LEGACY_COMMON_CONTAINER}"; do
+    if container_exists "${old}"; then
+      docker rm -f "${old}" >/dev/null
+    fi
+  done
+
+  if container_exists "${CONTAINER}"; then
+    docker start "${CONTAINER}" >/dev/null
+  else
+    docker run -d \
+      --name "${CONTAINER}" \
+      --restart unless-stopped \
+      -p "${HOST_ADDR}:${HOST_PORT}:${CONTAINER_PORT}" \
+      -v "${VOLUME}:/data" \
+      -e "MEMPALACE_CONTEXT_NAME=${CONTEXT_NAME}" \
+      -e "MEMPALACE_CONTEXT_WINGS=${CONTEXT_WINGS}" \
+      -e "MEMPALACE_CONTEXT_REQUIRE_WING=${CONTEXT_REQUIRE_WING}" \
+      -e "MEMPALACE_TRANSPORT=http" \
+      -e "MEMPALACE_HTTP_HOST=0.0.0.0" \
+      -e "MEMPALACE_HTTP_PORT=${CONTAINER_PORT}" \
+      -e "MEMPALACE_HTTP_PATH=/mcp" \
+      -e "MEMPALACE_HTTP_QUERY_SECRET=${MEMPALACE_HTTP_QUERY_SECRET:-}" \
+      -e "MEMPALACE_HTTP_BEARER_TOKEN=${HTTP_BEARER_TOKEN}" \
+      "${HTTP_IMAGE}" >/dev/null
+  fi
+
+  printf 'MemPalace HTTP MCP:   http://%s:%s/mcp\n' "${HOST_ADDR}" "${HOST_PORT}"
+  printf 'Health:              http://%s:%s/healthz\n' "${HOST_ADDR}" "${HOST_PORT}"
+  printf 'Container:           %s\n' "${CONTAINER}"
+  printf 'Volume:              %s\n' "${VOLUME}"
+  printf 'Context:             %s; wings=%s; require_wing=%s\n' "${CONTEXT_NAME}" "${CONTEXT_WINGS}" "${CONTEXT_REQUIRE_WING}"
+  if [ -n "${HTTP_BEARER_TOKEN}" ]; then
+    printf 'HTTP auth:           bearer token required\n'
+  else
+    printf 'HTTP auth:           disabled; keep bound to localhost or set MEMPALACE_HTTP_BEARER_TOKEN\n'
+  fi
+}
+
+stop_container() {
+  if container_exists "${CONTAINER}"; then
+    docker rm -f "${CONTAINER}" >/dev/null
+  fi
+  if container_exists "${LEGACY_COMMON_CONTAINER}"; then
+    docker rm -f "${LEGACY_COMMON_CONTAINER}" >/dev/null
+  fi
+}
+
+status_container() {
+  docker ps -a --filter "name=^/${CONTAINER}$" --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+  if command -v curl >/dev/null 2>&1; then
+    printf '\nhealthz: '
+    curl -fsS "http://${HOST_ADDR}:${HOST_PORT}/healthz" || true
+    printf '\n'
+  fi
+}
+
+case "${1:-}" in
+  build)
+    build_images
+    ;;
+  start)
+    start_container
+    ;;
+  restart)
+    stop_container
+    start_container
+    ;;
+  stop)
+    stop_container
+    ;;
+  status)
+    status_container
+    ;;
+  logs)
+    docker logs -f "${CONTAINER}"
+    ;;
+  token)
+    exec "${OPS_DIR}/scripts/gen-query-token.sh" "${@:2}"
+    ;;
+  url)
+    printf 'http://%s:%s/mcp\n' "${HOST_ADDR}" "${HOST_PORT}"
+    ;;
+  start-common)
+    start_container
+    ;;
+  restart-common)
+    stop_container
+    start_container
+    ;;
+  stop-common)
+    stop_container
+    ;;
+  status-common)
+    status_container
+    ;;
+  url-common)
+    printf 'http://%s:%s/mcp\n' "${HOST_ADDR}" "${HOST_PORT}"
+    ;;
+  -h|--help|help|"")
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac
