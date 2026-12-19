@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+import { friend, makeWorld, owner, stranger } from "./helpers.mjs";
+import { verifyToken } from "../src/tokens.mjs";
+
+const text = (replies) => replies.map((r) => r.html).join("\n");
+const tokenIn = (html) => /<code>([^<]+)<\/code>/u.exec(html)?.[1];
+
+test("strangers get no reply at all and nothing is pinned", async () => {
+  const w = makeWorld();
+  assert.deepEqual(await w.bot.handle(w.msg(stranger, "/start")), []);
+  assert.deepEqual(await w.bot.handle(w.msg(stranger, "/token")), []);
+  assert.deepEqual(w.state.pinned, {});
+});
+
+test("an allowlisted name must say /start first, then its numeric id is pinned", async () => {
+  const w = makeWorld();
+  assert.deepEqual(await w.bot.handle(w.msg(owner, "/token main")), []);
+  assert.equal((await w.bot.handle(w.msg(owner, "/start"))).length, 1);
+  assert.equal(w.state.pinned.owner, 111);
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token main"))).includes("<code>"));
+});
+
+test("someone taking over a pinned username gets nothing (pin by id, not by name)", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  const thief = { id: 999, username: "owner" };
+  assert.deepEqual(await w.bot.handle(w.msg(thief, "/start")), []);
+  assert.deepEqual(await w.bot.handle(w.msg(thief, "/mcpkey guest confirm")), []);
+  assert.ok(w.log.some((e) => e.reason === "pin_mismatch"));
+  // the real owner keeps working even after renaming
+  const renamed = { id: 111, username: "newname" };
+  assert.ok(text(await w.bot.handle(w.msg(renamed, "/help"))).includes("Команды"));
+});
+
+test("group chats are ignored", async () => {
+  const w = makeWorld();
+  const update = w.msg(owner, "/start");
+  update.message.chat.type = "group";
+  assert.deepEqual(await w.bot.handle(update), []);
+});
+
+test("read token default 3h verifies; write token needs the write action", async () => {
+  const w = makeWorld({ now: () => 1_800_000_000_000 });
+  await w.bot.handle(w.msg(owner, "/start"));
+  const read = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main"))));
+  assert.ok(verifyToken({ secret: "mainsecret", token: read, scope: "read", now: 1_800_000_000_000 }));
+  assert.ok(Number(read.split(".")[0]) === 1_800_000_000 + 3 * 3600);
+  const write = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main w 5"))));
+  assert.ok(verifyToken({ secret: "mainsecret", token: write, scope: "write", now: 1_800_000_000_000 }));
+  assert.ok(!verifyToken({ secret: "mainsecret", token: write, scope: "read" }));
+
+  await w.bot.handle(w.msg(friend, "/start"));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/token w"))).includes("недоступно"));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/token main"))).includes("Нет доступа"));
+  const own = tokenIn(text(await w.bot.handle(w.msg(friend, "/token"))));
+  assert.ok(verifyToken({ secret: "guestsecret", token: own, scope: "read", now: 1_800_000_000_000 }));
+});
+
+test("bad hours are rejected and nothing is issued", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  for (const bad of ["0", "25"]) {
+    const out = text(await w.bot.handle(w.msg(owner, `/token main ${bad}`)));
+    assert.ok(out.includes("hours must be"));
+    assert.ok(!out.includes("<code>"));
+  }
+});
+
+test("token issuing is rate limited per user", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  let blocked = 0;
+  for (let i = 0; i < 25; i += 1) {
+    if (text(await w.bot.handle(w.msg(owner, "/token main"))).includes("Слишком много")) {
+      blocked += 1;
+    }
+  }
+  assert.equal(blocked, 5);
+});
+
+test("MCP key rotation: confirm required, key shown once and scheduled for deletion, file replaced", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  const ask = text(await w.bot.handle(w.msg(owner, "/mcpkey guest")));
+  assert.ok(ask.includes("confirm"));
+  assert.equal(fs.readFileSync(w.guestBearer, "utf8").trim(), "guestbearer");
+  const [done] = await w.bot.handle(w.msg(owner, "/mcpkey guest confirm"));
+  const fresh = tokenIn(done.html);
+  assert.equal(fresh.length, 64);
+  assert.equal(fs.readFileSync(w.guestBearer, "utf8").trim(), fresh);
+  assert.ok(done.deleteAfterSec > 0);
+  assert.equal(fs.statSync(w.guestBearer).mode & 0o777, 0o600);
+});
+
+test("the main instance MCP key cannot be rotated by the bot (rotation disabled)", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/mcpkey main confirm"))).includes("отключена"));
+  assert.ok(fs.readFileSync(`${w.dir}/main.env`, "utf8").includes("mainbearer"));
+});
+
+test("/panic replaces the GET secret so old tokens die", async () => {
+  const w = makeWorld({ now: () => 1_800_000_000_000 });
+  await w.bot.handle(w.msg(owner, "/start"));
+  const old = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest"))));
+  await w.bot.handle(w.msg(owner, "/panic guest confirm"));
+  const secret = fs.readFileSync(w.guestQuery, "utf8").trim();
+  assert.ok(!verifyToken({ secret, token: old, scope: "read", now: 1_800_000_000_000 }));
+  const fresh = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest"))));
+  assert.ok(verifyToken({ secret, token: fresh, scope: "read", now: 1_800_000_000_000 }));
+});
+
+test("friend cannot rotate or panic", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(friend, "/start"));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/mcpkey guest confirm"))).includes("недоступно"));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/panic guest confirm"))).includes("недоступно"));
+});
+
+test("audit log never contains tokens or keys", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  const t = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main w"))));
+  const [k] = await w.bot.handle(w.msg(owner, "/mcpkey guest confirm"));
+  const dump = JSON.stringify(w.log);
+  assert.ok(!dump.includes(t) && !dump.includes(tokenIn(k.html)) && !dump.includes("mainsecret"));
+  assert.ok(w.log.some((e) => e.event === "token" && e.ok && e.scope === "write"));
+});
+
+test("config validation rejects unknown instances and actions", async () => {
+  assert.throws(() => makeWorld({ users: [{ username: "@a", instances: ["nope"], actions: [] }] }), /unknown instance/u);
+  assert.throws(() => makeWorld({ users: [{ username: "@a", instances: ["main"], actions: ["fly"] }] }), /unknown action/u);
+});

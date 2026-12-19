@@ -19,7 +19,11 @@ HOURS="${1:-3}"
 BASE_URL="${MEMPALACE_PUBLIC_URL:-https://mempalace.95-217-191-37.sslip.io}"
 
 [[ "${HOURS}" =~ ^[0-9]+$ ]] && (( HOURS >= 1 && HOURS <= 24 )) || { echo "hours must be an integer from 1 to 24 (default 3)" >&2; exit 2; }
-SECRET="$(grep -E '^MEMPALACE_HTTP_QUERY_SECRET=' "${ENV_FILE}" | head -1 | cut -d= -f2-)"
+if [[ -n "${MEMPALACE_HTTP_QUERY_SECRET_FILE:-}" && -r "${MEMPALACE_HTTP_QUERY_SECRET_FILE}" ]]; then
+  SECRET="$(tr -d '\n' < "${MEMPALACE_HTTP_QUERY_SECRET_FILE}")"
+else
+  SECRET="$(grep -E '^MEMPALACE_HTTP_QUERY_SECRET=' "${ENV_FILE}" | head -1 | cut -d= -f2-)"
+fi
 [[ -n "${SECRET}" ]] || { echo "MEMPALACE_HTTP_QUERY_SECRET missing in ${ENV_FILE}" >&2; exit 1; }
 
 EXP=$(( $(date +%s) + HOURS * 3600 ))

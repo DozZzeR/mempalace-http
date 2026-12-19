@@ -1,0 +1,11 @@
+{
+  "name": "mempalace-keybot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic admin Telegram bot that issues short-lived MemPalace GET tokens and rotates keys",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -1,0 +1,5 @@
+config.json
+state.json
+audit.log
+*.env
+ecosystem.config.cjs
