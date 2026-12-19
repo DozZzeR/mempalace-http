@@ -12,7 +12,7 @@ case "$(id -un)" in
 esac
 
 cd "$(dirname "$0")/.."
-ENV_FILE="mempalace-common-http.env"
+ENV_FILE="${MEMPALACE_ENV_FILE:-mempalace-common-http.env}"
 SCOPE=read
 if [[ "${1:-}" == "-w" ]]; then SCOPE=write; shift; fi
 HOURS="${1:-3}"

@@ -4,20 +4,26 @@ set -euo pipefail
 PROJECT_DIR="/opt/services/mem-palace/repo"
 OPS_DIR="/opt/services/mem-palace/ops"
 HTTP_DOCKERFILE="${OPS_DIR}/Dockerfile.http"
-ENV_FILE="${OPS_DIR}/mempalace-common-http.env"
+
+# Instance selection: `mem-palace -i NAME <command>` or MEMPALACE_INSTANCE=NAME (default: main).
+# Non-main instances live in ${OPS_DIR}/instances/NAME.env (secrets + INSTANCE_* settings).
+INSTANCE="${MEMPALACE_INSTANCE:-main}"
+if [ "${1:-}" = "-i" ]; then
+  INSTANCE="${2:?usage: mem-palace -i NAME <command>}"
+  shift 2
+fi
+[[ "${INSTANCE}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "bad instance name: ${INSTANCE}" >&2; exit 2; }
+if [ "${INSTANCE}" = "main" ]; then
+  ENV_FILE="${OPS_DIR}/mempalace-common-http.env"
+else
+  ENV_FILE="${OPS_DIR}/instances/${INSTANCE}.env"
+  [ -f "${ENV_FILE}" ] || { echo "no such instance: ${ENV_FILE}" >&2; exit 2; }
+fi
 
 BASE_IMAGE="mempalace:local"
 HTTP_IMAGE="mempalace-http:local"
-CONTAINER="mem-palace-common-http"
 LEGACY_CONTAINER="mem-palace-mcp"
 LEGACY_COMMON_CONTAINER="mem-palace-mcp-common"
-VOLUME="mempalace-common-data"
-HOST_ADDR="127.0.0.1"
-HOST_PORT="4118"
-CONTAINER_PORT="8000"
-CONTEXT_NAME="${MEMPALACE_CONTEXT_NAME:-development}"
-CONTEXT_WINGS="${MEMPALACE_CONTEXT_WINGS:-projects}"
-CONTEXT_REQUIRE_WING="${MEMPALACE_CONTEXT_REQUIRE_WING:-true}"
 
 if [ -f "${ENV_FILE}" ]; then
   set -a
@@ -26,11 +32,21 @@ if [ -f "${ENV_FILE}" ]; then
   set +a
 fi
 
+CONTAINER="${INSTANCE_CONTAINER:-mem-palace-common-http}"
+VOLUME="${INSTANCE_VOLUME:-mempalace-common-data}"
+HOST_ADDR="127.0.0.1"
+HOST_PORT="${INSTANCE_PORT:-4118}"
+CONTAINER_PORT="8000"
+PUBLIC_URL="${INSTANCE_PUBLIC_URL:-https://mempalace.95-217-191-37.sslip.io}"
+CONTEXT_NAME="${MEMPALACE_CONTEXT_NAME:-development}"
+CONTEXT_WINGS="${MEMPALACE_CONTEXT_WINGS:-projects}"
+CONTEXT_REQUIRE_WING="${MEMPALACE_CONTEXT_REQUIRE_WING:-true}"
+
 HTTP_BEARER_TOKEN="${MEMPALACE_HTTP_BEARER_TOKEN:-}"
 
 usage() {
   cat <<'USAGE'
-Usage: mem-palace <command>
+Usage: mem-palace [-i INSTANCE] <command>   (default instance: main)
 
 Commands:
   build      Build mempalace:local and mempalace-http:local
@@ -145,7 +161,7 @@ case "${1:-}" in
     docker logs -f "${CONTAINER}"
     ;;
   token)
-    exec "${OPS_DIR}/scripts/gen-query-token.sh" "${@:2}"
+    MEMPALACE_ENV_FILE="${ENV_FILE}" MEMPALACE_PUBLIC_URL="${PUBLIC_URL}" exec "${OPS_DIR}/scripts/gen-query-token.sh" "${@:2}"
     ;;
   url)
     printf 'http://%s:%s/mcp\n' "${HOST_ADDR}" "${HOST_PORT}"
