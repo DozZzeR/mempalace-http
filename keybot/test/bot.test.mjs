@@ -198,7 +198,7 @@ test("info commands show endpoints, prompts and MCP setup, never any secret", as
   const w = makeWorld();
   await w.bot.handle(w.msg(friend, "/start"));
   const all = [];
-  for (const cmd of ["/get", "/getprompt", "/mcp", "/mcpprompt"]) {
+  for (const cmd of ["/get", "/mcp"]) {
     const out = await w.bot.handle(w.msg(friend, cmd));
     assert.equal(out.length, 1);
     assert.ok(out[0].html.length < 4000, `${cmd} fits one Telegram message`);
@@ -206,7 +206,8 @@ test("info commands show endpoints, prompts and MCP setup, never any secret", as
   }
   const joined = all.join("\n");
   assert.ok(joined.includes("https://guest.example") && joined.includes("/api/write/add") && joined.includes("mempalace_search"));
-  assert.ok(joined.includes("&lt;TOKEN&gt;") && joined.includes("Bearer"));
+  assert.ok(joined.includes("&lt;TOKEN&gt;") && joined.includes("Bearer") && joined.includes("You have access") && joined.includes("get_operating_guide"));
+  assert.ok((await w.bot.handle(w.msg(friend, "/getprompt")))[0].html.includes("Неизвестная команда"));
   for (const secret of ["guestsecret", "guestbearer", "mainsecret"]) {
     assert.ok(!joined.includes(secret));
   }
@@ -214,4 +215,13 @@ test("info commands show endpoints, prompts and MCP setup, never any secret", as
   await owner2.bot.handle(owner2.msg(owner, "/start"));
   assert.ok((await owner2.bot.handle(owner2.msg(owner, "/get")))[0].html.includes("Укажите инстанс"));
   assert.ok((await owner2.bot.handle(owner2.msg(owner, "/get main")))[0].html.includes("https://main.example"));
+});
+
+test("an instance with wing '*' is described as any-wing, without a fixed wing in the prompts", async () => {
+  const w = makeWorld();
+  w.config.instances.guest.wing = "*";
+  await w.bot.handle(w.msg(friend, "/start"));
+  const joined = [(await w.bot.handle(w.msg(friend, "/get")))[0].html, (await w.bot.handle(w.msg(friend, "/mcp")))[0].html].join("\n");
+  assert.ok(joined.includes("Any wing"));
+  assert.ok(!joined.includes('wing "*"') && !joined.includes("wing=*"));
 });

@@ -2,7 +2,9 @@ import { escapeHtml } from "./html.mjs";
 
 const pre = (text) => `<pre>${escapeHtml(text)}</pre>`;
 
-export function getReference(instance, base, wing) {
+const anyWing = (wing) => (wing === "*" ? "<wing>" : wing);
+
+function getReference(instance, base, wing) {
   return [
     `<b>GET API — ${escapeHtml(instance)}</b>`,
     `Адрес: <code>${escapeHtml(base)}</code>`,
@@ -13,22 +15,22 @@ export function getReference(instance, base, wing) {
         "Чтение (токен r):",
         "/api/status?token=T",
         "/api/wings?token=T",
-        `/api/search?token=T&q=текст&wing=${wing}&room=&limit=5`,
-        `/api/drawers?token=T&wing=${wing}&room=&limit=20&offset=0`,
+        `/api/search?token=T&q=текст&wing=${anyWing(wing)}&room=&limit=5`,
+        `/api/drawers?token=T&wing=${anyWing(wing)}&room=&limit=20&offset=0`,
         "/api/drawers/{id}?token=T",
         "",
         "Запись (токен w):",
-        `/api/write/add?token=T&wing=${wing}&room=...&content=...&hall=`,
+        `/api/write/add?token=T&wing=${anyWing(wing)}&room=...&content=...&hall=`,
         "/api/write/update/{id}?token=T&content=...",
         "",
         "Значения кодировать в URL. content до 20000 символов. Удаления нет."
       ].join("\n")
     ),
-    "Токены: /token (сроки), /token r w 8 (выдать). Стартовый промпт: /getprompt"
+    "Токены: /token (сроки), /token r w 8 (выдать). Ниже стартовый промпт для GPT."
   ].join("\n");
 }
 
-export function getPrompt(instance, base, wing) {
+function getPrompt(instance, base, wing) {
   return [
     `<b>Стартовый промпт для GET (${escapeHtml(instance)})</b>`,
     "Вставьте в инструкции GPT и подставьте токен вместо &lt;TOKEN&gt;:",
@@ -40,10 +42,10 @@ export function getPrompt(instance, base, wing) {
         "",
         "Rules:",
         "- Every call is GET <base>/api/...?token=<TOKEN>&... and all values must be URL-encoded.",
-        `- Work only in wing "${wing}".`,
-        `- Start with /api/status, then /api/search?q=<query>&wing=${wing}. Read a full entry with /api/drawers/{id}.`,
+        wing === "*" ? "- Any wing name is allowed; pick a short, stable wing per topic and call /api/wings to see existing ones." : `- Work only in wing "${wing}".`,
+        `- Start with /api/status, then /api/search?q=<query>${wing === "*" ? "" : `&wing=${wing}`}. Read a full entry with /api/drawers/{id}.`,
         "- Search before answering questions about earlier work and cite the drawer ids you used.",
-        `- Only if I give you a write token: /api/write/add?wing=${wing}&room=<room>&content=<text> for a new entry, /api/write/update/{id}?content=<text> to replace text. There is no delete.`,
+        `- Only if I give you a write token: /api/write/add?wing=${anyWing(wing)}&room=<room>&content=<text> for a new entry, /api/write/update/{id}?content=<text> to replace text. There is no delete.`,
         "- Before adding, search for a duplicate. Store exact durable facts and decisions in English, never secrets or guesses.",
         "- Never print the token back to me."
       ].join("\n")
@@ -51,7 +53,7 @@ export function getPrompt(instance, base, wing) {
   ].join("\n");
 }
 
-export function mcpReference(instance, base) {
+function mcpReference(instance, base) {
   return [
     `<b>MCP — ${escapeHtml(instance)}</b>`,
     `Сервер: <code>${escapeHtml(`${base}/mcp`)}</code> (Streamable HTTP, POST)`,
@@ -73,18 +75,18 @@ export function mcpReference(instance, base) {
         "Полный список клиент получает сам (tools/list)."
       ].join("\n")
     ),
-    "Стартовый промпт: /mcpprompt"
+    "Ниже стартовый промпт для MCP-клиента."
   ].join("\n");
 }
 
-export function mcpPrompt(instance, wing) {
+function mcpPrompt(instance, wing) {
   return [
     `<b>Стартовый промпт для MCP (${escapeHtml(instance)})</b>`,
     pre(
       [
         "You are connected to a MemPalace memory server through MCP.",
-        "At the start of a session call mempalace_get_operating_guide and follow it.",
-        `Work only in wing "${wing}". Always pass wing explicitly; choose a short, stable room name.`,
+        "At the start of a session call mempalace_get_operating_guide and follow it (it explains wings, rooms and drawers).",
+        wing === "*" ? "Any wing is allowed. Pass wing explicitly on writes; choose a short, stable wing per topic and a short room name." : `Work only in wing "${wing}". Always pass wing explicitly; choose a short, stable room name.`,
         "Before answering about earlier work, call mempalace_search and use what it returns.",
         "Before writing, call mempalace_check_duplicate. Store exact, durable facts and decisions, in English.",
         "Never store secrets, tokens or unsupported guesses. Do not delete entries unless I ask."
@@ -92,3 +94,6 @@ export function mcpPrompt(instance, wing) {
     )
   ].join("\n");
 }
+
+export const getInfo = (instance, base, wing) => `${getReference(instance, base, wing)}\n\n${getPrompt(instance, base, wing)}`;
+export const mcpInfo = (instance, base, wing) => `${mcpReference(instance, base)}\n\n${mcpPrompt(instance, wing)}`;

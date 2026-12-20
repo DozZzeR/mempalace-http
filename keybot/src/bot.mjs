@@ -1,5 +1,5 @@
 import { escapeHtml } from "./html.mjs";
-import { getPrompt, getReference, mcpPrompt, mcpReference } from "./info.mjs";
+import { getInfo, mcpInfo } from "./info.mjs";
 import { clampHours, mintToken, newSecret } from "./tokens.mjs";
 
 const HOUR_MS = 3_600_000;
@@ -132,8 +132,8 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       "/token [инстанс] r|w|r w [часы] — выдать GET-токен(ы): r чтение, w запись, оба — два токена; 1–24 ч, по умолчанию 3. Инстанс можно не указывать, если он у вас один",
       "/mcpkey [инстанс] — сменить MCP-ключ (с подтверждением)",
       "/panic [инстанс] — отозвать все GET-токены (с подтверждением)",
-      "/get [инстанс] — список GET-эндпоинтов, /getprompt — стартовый промпт для GPT",
-      "/mcp [инстанс] — как подключить MCP и список инструментов, /mcpprompt — стартовый промпт",
+      "/get [инстанс] — GET-эндпоинты и стартовый промпт для GPT одним сообщением",
+      "/mcp [инстанс] — подключение MCP, инструменты и стартовый промпт одним сообщением",
       "/status — состояние инстансов",
       `Ваши инстансы: ${allowedInstances(user).join(", ")}`
     ].join("\n");
@@ -347,13 +347,9 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       case "status":
         return status(user, chatId);
       case "get":
-        return info(user, chatId, command.args, getReference);
-      case "getprompt":
-        return info(user, chatId, command.args, getPrompt);
+        return info(user, chatId, command.args, getInfo);
       case "mcp":
-        return info(user, chatId, command.args, (i, base) => mcpReference(i, base));
-      case "mcpprompt":
-        return info(user, chatId, command.args, (i, _base, wing) => mcpPrompt(i, wing));
+        return info(user, chatId, command.args, mcpInfo);
       default:
         return [reply(chatId, "Неизвестная команда. /help")];
     }
