@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import { createState } from "../src/state.mjs";
@@ -29,7 +32,7 @@ test("an API error never leaks the bot token", async () => {
 });
 
 test("sweeper deletes due messages and keeps future ones", async () => {
-  const state = createState("/tmp/keybot-sweep-state.json");
+  const state = createState(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "keybot-sweep-")), "state.json"));
   state.pendingDeletes.push({ chatId: 1, messageId: 1, at: 100 }, { chatId: 1, messageId: 2, at: 10_000 });
   const deleted = [];
   const n = await sweepDeletes({ state, tg: { deleteMessage: async (c, m) => deleted.push(m) }, now: () => 500 });
