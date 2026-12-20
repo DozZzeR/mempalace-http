@@ -46,7 +46,7 @@ function getPrompt(instance, base, wing) {
         `- Start with /api/status, then /api/search?q=<query>${wing === "*" ? "" : `&wing=${wing}`}. Read a full entry with /api/drawers/{id}.`,
         "- Search before answering questions about earlier work and cite the drawer ids you used.",
         `- Only if I give you a write token: /api/write/add?wing=${anyWing(wing)}&room=<room>&content=<text> for a new entry, /api/write/update/{id}?content=<text> to replace text. There is no delete.`,
-        "- Before adding, search for a duplicate. Store exact durable facts and decisions in English, never secrets or guesses.",
+        "- Before adding, search for a duplicate. Store exact durable facts and decisions in the language I use, never secrets or guesses.",
         "- Never print the token back to me."
       ].join("\n")
     )
@@ -88,7 +88,7 @@ function mcpPrompt(instance, wing) {
         "At the start of a session call mempalace_get_operating_guide and follow it (it explains wings, rooms and drawers).",
         wing === "*" ? "Any wing is allowed. Pass wing explicitly on writes; choose a short, stable wing per topic and a short room name." : `Work only in wing "${wing}". Always pass wing explicitly; choose a short, stable room name.`,
         "Before answering about earlier work, call mempalace_search and use what it returns.",
-        "Before writing, call mempalace_check_duplicate. Store exact, durable facts and decisions, in English.",
+        "Before writing, call mempalace_check_duplicate. Store exact, durable facts and decisions in the language I use.",
         "Never store secrets, tokens or unsupported guesses. Do not delete entries unless I ask."
       ].join("\n")
     )
