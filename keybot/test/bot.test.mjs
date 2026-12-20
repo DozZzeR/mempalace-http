@@ -193,3 +193,25 @@ test("a user with a single instance may omit it everywhere; @taffycat style full
   assert.ok(text(await w.bot.handle(w.msg(solo, "/mcpkey"))).includes("confirm"));
   assert.ok(text(await w.bot.handle(w.msg(solo, "/panic confirm"))).includes("отозваны"));
 });
+
+test("info commands show endpoints, prompts and MCP setup, never any secret", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(friend, "/start"));
+  const all = [];
+  for (const cmd of ["/get", "/getprompt", "/mcp", "/mcpprompt"]) {
+    const out = await w.bot.handle(w.msg(friend, cmd));
+    assert.equal(out.length, 1);
+    assert.ok(out[0].html.length < 4000, `${cmd} fits one Telegram message`);
+    all.push(out[0].html);
+  }
+  const joined = all.join("\n");
+  assert.ok(joined.includes("https://guest.example") && joined.includes("/api/write/add") && joined.includes("mempalace_search"));
+  assert.ok(joined.includes("&lt;TOKEN&gt;") && joined.includes("Bearer"));
+  for (const secret of ["guestsecret", "guestbearer", "mainsecret"]) {
+    assert.ok(!joined.includes(secret));
+  }
+  const owner2 = makeWorld();
+  await owner2.bot.handle(owner2.msg(owner, "/start"));
+  assert.ok((await owner2.bot.handle(owner2.msg(owner, "/get")))[0].html.includes("Укажите инстанс"));
+  assert.ok((await owner2.bot.handle(owner2.msg(owner, "/get main")))[0].html.includes("https://main.example"));
+});

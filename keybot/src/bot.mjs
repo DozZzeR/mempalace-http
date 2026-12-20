@@ -1,3 +1,5 @@
+import { escapeHtml } from "./html.mjs";
+import { getPrompt, getReference, mcpPrompt, mcpReference } from "./info.mjs";
 import { clampHours, mintToken, newSecret } from "./tokens.mjs";
 
 const HOUR_MS = 3_600_000;
@@ -5,8 +7,7 @@ const LIMITS = { token: 20, rotate: 5 }; // per user per hour
 const KEY_VISIBLE_SECONDS = 60;
 export const ACTIONS = ["token_read", "token_write", "rotate_mcp", "panic"];
 
-export const escapeHtml = (value) =>
-  String(value).replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+export { escapeHtml };
 
 export function validateConfig(config) {
   const names = Object.keys(config.instances ?? {});
@@ -131,6 +132,8 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       "/token [инстанс] r|w|r w [часы] — выдать GET-токен(ы): r чтение, w запись, оба — два токена; 1–24 ч, по умолчанию 3. Инстанс можно не указывать, если он у вас один",
       "/mcpkey [инстанс] — сменить MCP-ключ (с подтверждением)",
       "/panic [инстанс] — отозвать все GET-токены (с подтверждением)",
+      "/get [инстанс] — список GET-эндпоинтов, /getprompt — стартовый промпт для GPT",
+      "/mcp [инстанс] — как подключить MCP и список инструментов, /mcpprompt — стартовый промпт",
       "/status — состояние инстансов",
       `Ваши инстансы: ${allowedInstances(user).join(", ")}`
     ].join("\n");
@@ -287,6 +290,16 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       done: (id, instance) => reply(id, `Все GET-токены инстанса <b>${escapeHtml(instance)}</b> отозваны.`)
     });
 
+  function info(user, chatId, args, render) {
+    const picked = pickInstance(user, args);
+    if (picked.error) {
+      return [reply(chatId, escapeHtml(picked.error))];
+    }
+    const { instance } = picked;
+    const { publicUrl, wing = "projects" } = config.instances[instance];
+    return [reply(chatId, render(instance, publicUrl, wing))];
+  }
+
   async function status(user, chatId) {
     const lines = [];
     for (const instance of allowedInstances(user)) {
@@ -333,6 +346,14 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
         return panic(user, chatId, command.args);
       case "status":
         return status(user, chatId);
+      case "get":
+        return info(user, chatId, command.args, getReference);
+      case "getprompt":
+        return info(user, chatId, command.args, getPrompt);
+      case "mcp":
+        return info(user, chatId, command.args, (i, base) => mcpReference(i, base));
+      case "mcpprompt":
+        return info(user, chatId, command.args, (i, _base, wing) => mcpPrompt(i, wing));
       default:
         return [reply(chatId, "Неизвестная команда. /help")];
     }
