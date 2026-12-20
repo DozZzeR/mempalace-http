@@ -16,7 +16,7 @@ export function createTelegram({ token, fetchImpl = fetch, base = "https://api.t
 
   return {
     getUpdates: (offset, timeout = 50, signal) =>
-      call("getUpdates", { offset, timeout, allowed_updates: ["message"] }, signal),
+      call("getUpdates", { offset, timeout, allowed_updates: ["message", "edited_message"] }, signal),
     sendMessage: (chatId, html) =>
       call("sendMessage", {
         chat_id: chatId,

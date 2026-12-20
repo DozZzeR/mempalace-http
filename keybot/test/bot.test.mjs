@@ -134,3 +134,13 @@ test("config validation rejects unknown instances and actions", async () => {
   assert.throws(() => makeWorld({ users: [{ username: "@a", instances: ["nope"], actions: [] }] }), /unknown instance/u);
   assert.throws(() => makeWorld({ users: [{ username: "@a", instances: ["main"], actions: ["fly"] }] }), /unknown action/u);
 });
+
+test("edited messages are not executed; a pinned user gets a hint, others nothing", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  const edit = (from, text) => ({ update_id: 2, edited_message: { text, from, chat: { id: from.id, type: "private" } } });
+  const out = await w.bot.handle(edit(owner, "/mcpkey guest confirm"));
+  assert.ok(out[0].html.includes("не обрабатываются"));
+  assert.ok(fs.readFileSync(w.guestBearer, "utf8").includes("guestbearer"));
+  assert.deepEqual(await w.bot.handle(edit(stranger, "/token")), []);
+});

@@ -257,6 +257,14 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
   }
 
   async function handle(update) {
+    if (update.edited_message?.from) {
+      // Edits are never executed (the original text may already have run): tell known users once.
+      const edited = update.edited_message;
+      const known = Object.keys(state.pinned).find((key) => state.pinned[key] === edited.from.id);
+      return known && edited.chat?.type === "private"
+        ? [reply(edited.chat.id, "Правки команд не обрабатываются, отправьте команду новым сообщением.")]
+        : [];
+    }
     const message = update.message;
     if (!message?.text || !message.from || message.chat?.type !== "private") {
       return [];
