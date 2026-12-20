@@ -122,7 +122,7 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
   const help = (user) =>
     [
       "<b>Команды</b>",
-      "/token [инстанс] [r|w] [часы] — GET-токен (чтение или запись), 1–24 ч, по умолчанию r и 3 ч",
+      "/token [инстанс] [r] [w] [часы] — GET-токены: r чтение, w запись, оба сразу — два токена; 1–24 ч, по умолчанию r и 3 ч",
       "/mcpkey [инстанс] — сменить MCP-ключ (с подтверждением)",
       "/panic [инстанс] — отозвать все GET-токены (с подтверждением)",
       "/status — состояние инстансов",
@@ -130,15 +130,15 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
     ].join("\n");
 
   async function token(user, chatId, args) {
-    let scope = "read";
+    const scopes = new Set();
     let hoursRaw;
     const rest = [];
     for (const arg of args) {
       const lower = arg.toLowerCase();
       if (["r", "read"].includes(lower)) {
-        scope = "read";
+        scopes.add("read");
       } else if (["w", "write"].includes(lower)) {
-        scope = "write";
+        scopes.add("write");
       } else if (/^\d+$/u.test(lower)) {
         hoursRaw = lower;
       } else {
@@ -154,10 +154,15 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       return [reply(chatId, "Не понял аргументы. /help")];
     }
     const { instance } = picked;
-    const action = scope === "write" ? "token_write" : "token_read";
-    if (!(user.actions ?? []).includes(action)) {
-      audit({ event: "token", ok: false, reason: "action_denied", user: user.key, instance, scope });
-      return [reply(chatId, "Это действие вам недоступно.")];
+    if (scopes.size === 0) {
+      scopes.add("read");
+    }
+    for (const scope of scopes) {
+      const action = scope === "write" ? "token_write" : "token_read";
+      if (!(user.actions ?? []).includes(action)) {
+        audit({ event: "token", ok: false, reason: "action_denied", user: user.key, instance, scope });
+        return [reply(chatId, "Это действие вам недоступно.")];
+      }
     }
     let hours;
     try {
@@ -176,15 +181,15 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       audit({ event: "token", ok: false, reason: "secret_unavailable", user: user.key, instance });
       return [reply(chatId, "Не удалось выпустить токен: секрет инстанса недоступен.")];
     }
-    const { token: value, exp } = mintToken({ secret, scope, hours, now: now() });
-    audit({ event: "token", ok: true, user: user.key, userId: user.id, instance, scope, hours, exp });
     const base = config.instances[instance].publicUrl;
-    const lines = [
-      `Инстанс <b>${escapeHtml(instance)}</b>, ${scope === "write" ? "запись" : "чтение"}, ${hours} ч, до ${formatExpiry(exp)}`,
-      `<code>${escapeHtml(value)}</code>`,
-      `Адрес: <code>${escapeHtml(base)}</code>`
-    ];
-    if (scope === "write") {
+    const lines = [`Инстанс <b>${escapeHtml(instance)}</b>, ${hours} ч`];
+    for (const scope of ["read", "write"].filter((item) => scopes.has(item))) {
+      const { token: value, exp } = mintToken({ secret, scope, hours, now: now() });
+      audit({ event: "token", ok: true, user: user.key, userId: user.id, instance, scope, hours, exp });
+      lines.push(`${scope === "write" ? "Запись" : "Чтение"}, до ${formatExpiry(exp)}`, `<code>${escapeHtml(value)}</code>`);
+    }
+    lines.push(`Адрес: <code>${escapeHtml(base)}</code>`);
+    if (scopes.has("write")) {
       lines.push("Токен записи не вставляйте в чат ссылкой: предпросмотр ссылок может её открыть.");
     }
     return [reply(chatId, lines.join("\n"))];

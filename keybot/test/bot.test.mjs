@@ -144,3 +144,18 @@ test("edited messages are not executed; a pinned user gets a hint, others nothin
   assert.ok(fs.readFileSync(w.guestBearer, "utf8").includes("guestbearer"));
   assert.deepEqual(await w.bot.handle(edit(stranger, "/token")), []);
 });
+
+test("/token main r w 8 returns two tokens, one per scope, both for 8 hours", async () => {
+  const w = makeWorld({ now: () => 1_800_000_000_000 });
+  await w.bot.handle(w.msg(owner, "/start"));
+  const [out] = await w.bot.handle(w.msg(owner, "/token main r w 8"));
+  const codes = [...out.html.matchAll(/<code>([^<]+)<\/code>/gu)].map((m) => m[1]);
+  assert.equal(codes.length, 3); // read, write, address
+  const [read, write] = codes;
+  assert.ok(verifyToken({ secret: "mainsecret", token: read, scope: "read", now: 1_800_000_000_000 }));
+  assert.ok(verifyToken({ secret: "mainsecret", token: write, scope: "write", now: 1_800_000_000_000 }));
+  assert.equal(Number(read.split(".")[0]), 1_800_000_000 + 8 * 3600);
+  assert.equal(w.log.filter((e) => e.event === "token" && e.ok).length, 2);
+  await w.bot.handle(w.msg(friend, "/start"));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/token r w"))).includes("недоступно"));
+});
