@@ -2,7 +2,7 @@ import fs from "node:fs";
 
 /** Persistent bot state: update offset, pinned Telegram ids, messages to delete. */
 export function createState(path) {
-  let data = { offset: 0, pinned: {}, pendingDeletes: [] };
+  let data = { offset: 0, pinned: {}, pendingDeletes: [], issued: [] };
   if (fs.existsSync(path)) {
     data = { ...data, ...JSON.parse(fs.readFileSync(path, "utf8")) };
   }
@@ -18,6 +18,10 @@ export function createState(path) {
     },
     get pendingDeletes() {
       return data.pendingDeletes;
+    },
+    /** Expiry records of issued GET tokens (never the tokens themselves). */
+    get issued() {
+      return data.issued;
     },
     save() {
       const tmp = `${path}.tmp-${process.pid}`;

@@ -20,7 +20,7 @@ test("an allowlisted name must say /start first, then its numeric id is pinned",
   assert.deepEqual(await w.bot.handle(w.msg(owner, "/token main")), []);
   assert.equal((await w.bot.handle(w.msg(owner, "/start"))).length, 1);
   assert.equal(w.state.pinned.owner, 111);
-  assert.ok(text(await w.bot.handle(w.msg(owner, "/token main"))).includes("<code>"));
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token main r"))).includes("<code>"));
 });
 
 test("someone taking over a pinned username gets nothing (pin by id, not by name)", async () => {
@@ -45,7 +45,7 @@ test("group chats are ignored", async () => {
 test("read token default 3h verifies; write token needs the write action", async () => {
   const w = makeWorld({ now: () => 1_800_000_000_000 });
   await w.bot.handle(w.msg(owner, "/start"));
-  const read = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main"))));
+  const read = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main r"))));
   assert.ok(verifyToken({ secret: "mainsecret", token: read, scope: "read", now: 1_800_000_000_000 }));
   assert.ok(Number(read.split(".")[0]) === 1_800_000_000 + 3 * 3600);
   const write = tokenIn(text(await w.bot.handle(w.msg(owner, "/token main w 5"))));
@@ -54,8 +54,8 @@ test("read token default 3h verifies; write token needs the write action", async
 
   await w.bot.handle(w.msg(friend, "/start"));
   assert.ok(text(await w.bot.handle(w.msg(friend, "/token w"))).includes("недоступно"));
-  assert.ok(text(await w.bot.handle(w.msg(friend, "/token main"))).includes("Нет доступа"));
-  const own = tokenIn(text(await w.bot.handle(w.msg(friend, "/token"))));
+  assert.ok(text(await w.bot.handle(w.msg(friend, "/token main r"))).includes("Нет доступа"));
+  const own = tokenIn(text(await w.bot.handle(w.msg(friend, "/token r"))));
   assert.ok(verifyToken({ secret: "guestsecret", token: own, scope: "read", now: 1_800_000_000_000 }));
 });
 
@@ -74,7 +74,7 @@ test("token issuing is rate limited per user", async () => {
   await w.bot.handle(w.msg(owner, "/start"));
   let blocked = 0;
   for (let i = 0; i < 25; i += 1) {
-    if (text(await w.bot.handle(w.msg(owner, "/token main"))).includes("Слишком много")) {
+    if (text(await w.bot.handle(w.msg(owner, "/token main r"))).includes("Слишком много")) {
       blocked += 1;
     }
   }
@@ -105,11 +105,11 @@ test("the main instance MCP key cannot be rotated by the bot (rotation disabled)
 test("/panic replaces the GET secret so old tokens die", async () => {
   const w = makeWorld({ now: () => 1_800_000_000_000 });
   await w.bot.handle(w.msg(owner, "/start"));
-  const old = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest"))));
+  const old = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest r"))));
   await w.bot.handle(w.msg(owner, "/panic guest confirm"));
   const secret = fs.readFileSync(w.guestQuery, "utf8").trim();
   assert.ok(!verifyToken({ secret, token: old, scope: "read", now: 1_800_000_000_000 }));
-  const fresh = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest"))));
+  const fresh = tokenIn(text(await w.bot.handle(w.msg(owner, "/token guest r"))));
   assert.ok(verifyToken({ secret, token: fresh, scope: "read", now: 1_800_000_000_000 }));
 });
 
@@ -158,4 +158,38 @@ test("/token main r w 8 returns two tokens, one per scope, both for 8 hours", as
   assert.equal(w.log.filter((e) => e.event === "token" && e.ok).length, 2);
   await w.bot.handle(w.msg(friend, "/start"));
   assert.ok(text(await w.bot.handle(w.msg(friend, "/token r w"))).includes("недоступно"));
+});
+
+test("bare /token lists expiry of own active tokens without the tokens; says so when none", async () => {
+  let t = 1_800_000_000_000;
+  const w = makeWorld({ now: () => t });
+  await w.bot.handle(w.msg(owner, "/start"));
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token main"))).includes("активных токенов нет"));
+  const issued = text(await w.bot.handle(w.msg(owner, "/token main r w 2")));
+  const [read, write] = [...issued.matchAll(/<code>([^<]+)<\/code>/gu)].map((m) => m[1]);
+  const listing = text(await w.bot.handle(w.msg(owner, "/token main")));
+  assert.ok(listing.includes("чтение") && listing.includes("запись") && listing.includes("осталось 2 ч 0 мин"));
+  assert.ok(!listing.includes(read) && !listing.includes(write));
+  assert.ok(!listing.includes("<code>"));
+  t += 3 * 3600 * 1000;
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token main"))).includes("активных токенов нет"));
+});
+
+test("/panic clears the active list of that instance", async () => {
+  const w = makeWorld();
+  await w.bot.handle(w.msg(owner, "/start"));
+  await w.bot.handle(w.msg(owner, "/token guest r 5"));
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token guest"))).includes("чтение"));
+  await w.bot.handle(w.msg(owner, "/panic guest confirm"));
+  assert.ok(text(await w.bot.handle(w.msg(owner, "/token guest"))).includes("активных токенов нет"));
+});
+
+test("a user with a single instance may omit it everywhere; @taffycat style full rights on guest", async () => {
+  const w = makeWorld({ users: [{ username: "@solo", instances: ["guest"], actions: ["token_read", "token_write", "rotate_mcp", "panic"] }] });
+  const solo = { id: 5, username: "solo" };
+  await w.bot.handle(w.msg(solo, "/start"));
+  assert.equal([...text(await w.bot.handle(w.msg(solo, "/token r w 1"))).matchAll(/<code>/gu)].length, 3);
+  assert.ok(text(await w.bot.handle(w.msg(solo, "/token"))).includes("guest"));
+  assert.ok(text(await w.bot.handle(w.msg(solo, "/mcpkey"))).includes("confirm"));
+  assert.ok(text(await w.bot.handle(w.msg(solo, "/panic confirm"))).includes("отозваны"));
 });

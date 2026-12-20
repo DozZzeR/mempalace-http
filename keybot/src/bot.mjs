@@ -41,6 +41,11 @@ function parseCommand(text) {
   };
 }
 
+const formatLeft = (seconds) => {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} ч ${minutes % 60} мин` : `${minutes} мин`;
+};
+
 const formatExpiry = (exp) => `${new Date(exp * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**
@@ -122,12 +127,33 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
   const help = (user) =>
     [
       "<b>Команды</b>",
-      "/token [инстанс] [r] [w] [часы] — GET-токены: r чтение, w запись, оба сразу — два токена; 1–24 ч, по умолчанию r и 3 ч",
+      "/token [инстанс] — когда истекают ваши активные токены (без самих токенов)",
+      "/token [инстанс] r|w|r w [часы] — выдать GET-токен(ы): r чтение, w запись, оба — два токена; 1–24 ч, по умолчанию 3. Инстанс можно не указывать, если он у вас один",
       "/mcpkey [инстанс] — сменить MCP-ключ (с подтверждением)",
       "/panic [инстанс] — отозвать все GET-токены (с подтверждением)",
       "/status — состояние инстансов",
       `Ваши инстансы: ${allowedInstances(user).join(", ")}`
     ].join("\n");
+
+  function tokenStatus(user, chatId, instance) {
+    const nowSec = Math.floor(now() / 1000);
+    const live = state.issued.filter((item) => item.exp > nowSec);
+    if (live.length !== state.issued.length) {
+      state.issued.splice(0, state.issued.length, ...live);
+      state.save();
+    }
+    const mine = live
+      .filter((item) => item.user === user.key && item.instance === instance)
+      .sort((a, b) => a.exp - b.exp);
+    if (mine.length === 0) {
+      return [reply(chatId, `<b>${escapeHtml(instance)}</b>: активных токенов нет.\nВыдать: /token ${escapeHtml(instance)} r, w или r w, затем часы (1–24).`)];
+    }
+    const lines = [`<b>${escapeHtml(instance)}</b>: активные токены (сами токены не показываю)`];
+    for (const item of mine) {
+      lines.push(`${item.scope === "write" ? "запись" : "чтение"}: до ${formatExpiry(item.exp)}, осталось ${formatLeft(item.exp - nowSec)}`);
+    }
+    return [reply(chatId, lines.join("\n"))];
+  }
 
   async function token(user, chatId, args) {
     const scopes = new Set();
@@ -154,6 +180,9 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
       return [reply(chatId, "Не понял аргументы. /help")];
     }
     const { instance } = picked;
+    if (scopes.size === 0 && hoursRaw === undefined) {
+      return tokenStatus(user, chatId, instance);
+    }
     if (scopes.size === 0) {
       scopes.add("read");
     }
@@ -186,6 +215,8 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
     for (const scope of ["read", "write"].filter((item) => scopes.has(item))) {
       const { token: value, exp } = mintToken({ secret, scope, hours, now: now() });
       audit({ event: "token", ok: true, user: user.key, userId: user.id, instance, scope, hours, exp });
+      state.issued.push({ user: user.key, instance, scope, exp });
+      state.save();
       lines.push(`${scope === "write" ? "Запись" : "Чтение"}, до ${formatExpiry(exp)}`, `<code>${escapeHtml(value)}</code>`);
     }
     lines.push(`Адрес: <code>${escapeHtml(base)}</code>`);
@@ -220,6 +251,11 @@ export function createBot({ config, state, secrets, audit, health, now = Date.no
     const fresh = newSecret();
     secrets.write(instance, spec.kind, fresh);
     audit({ event: spec.event, ok: true, user: user.key, userId: user.id, instance });
+    if (spec.kind === "query") {
+      const keep = state.issued.filter((item) => item.instance !== instance);
+      state.issued.splice(0, state.issued.length, ...keep);
+      state.save();
+    }
     return [spec.done(chatId, instance, fresh)];
   }
 
